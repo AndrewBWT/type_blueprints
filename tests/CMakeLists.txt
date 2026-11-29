@@ -39,6 +39,7 @@ if(NOT DEFINED TYPE_BLUEPRINTS_TESTS_INCLUDED)
     include/type_blueprints_tests/core/placeholders.hpp
     include/type_blueprints_tests/core/sequence_traits.hpp
     include/type_blueprints_tests/core/tuples.hpp
+    include/type_blueprints_tests/core/fixed_string.hpp
   # Mirrors library/include/type_blueprints/support/.
     include/type_blueprints_tests/support.hpp
     include/type_blueprints_tests/support/built_in_array.hpp

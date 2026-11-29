@@ -64,7 +64,14 @@ message(STATUS "type_blueprints - Top level project: ${TYPE_BLUEPRINTS_TOP_LEVEL
 message(STATUS "type_blueprints - Building tests: ${TYPE_BLUEPRINTS_ENABLE_TESTS}")
 message(STATUS "type_blueprints - Building docs: ${TYPE_BLUEPRINTS_ENABLE_DOCS}")
 message(STATUS "type_blueprints - Building examples: ${TYPE_BLUEPRINTS_ENABLE_EXAMPLES}")
-  
+if(NOT TARGET unicode_bridge::unicode_bridge)
+  FetchContent_Declare(
+    unicode_bridge
+    GIT_REPOSITORY https://github.com/AndrewBWT/unicode_bridge.git
+    GIT_TAG        main
+  )
+  FetchContent_MakeAvailable(unicode_bridge)
+endif()
 # Add the library folder.
 add_subdirectory(library)
 

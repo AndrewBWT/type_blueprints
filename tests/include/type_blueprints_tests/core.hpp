@@ -5,6 +5,7 @@
 #include "type_blueprints_tests/core/enum.hpp"
 #include "type_blueprints_tests/core/extended_concepts.hpp"
 #include "type_blueprints_tests/core/object.hpp"
+#include "type_blueprints_tests/core/fixed_string.hpp"
 #include "type_blueprints_tests/core/placeholders.hpp"
 #include "type_blueprints_tests/core/sequence_traits.hpp"
 #include "type_blueprints_tests/core/tuples.hpp"

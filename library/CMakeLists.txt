@@ -41,6 +41,8 @@ if(NOT DEFINED TYPE_BLUEPRINTS_LIBRARY_INCLUDED)
     include/type_blueprints/core/appenders/push_back.hpp
   # A placeholder is used for types that aren't default constructable.
     include/type_blueprints/core/placeholders.hpp
+  # A type-level string literal
+    include/type_blueprints/core/fixed_string.hpp
   # The specializations for each class in the std.
     include/type_blueprints/support/built_in_array.hpp
     include/type_blueprints/support/std/array.hpp
@@ -88,7 +90,10 @@ if(NOT DEFINED TYPE_BLUEPRINTS_LIBRARY_INCLUDED)
       BASE_DIRS include
       FILES ${TYPE_BLUEPRINTS_INTERNAL_HEADERS}
   )
-
+  target_link_libraries(${TYPE_BLUEPRINTS_LIBRARY_NAME}
+    INTERFACE
+      unicode_bridge::unicode_bridge
+  )
   # Anyone including the headers needs C++23.
   target_compile_features(${TYPE_BLUEPRINTS_LIBRARY_NAME} INTERFACE cxx_std_23)
 endif()
