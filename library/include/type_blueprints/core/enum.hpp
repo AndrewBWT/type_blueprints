@@ -1,9 +1,12 @@
 #pragma once
 #include "type_blueprints/core/extended_concepts.hpp"
 #include "type_blueprints/core/internal/macros.hpp"
+#include "type_blueprints/core/text_checks.hpp"
 
 // std::size_t.
 #include <cstddef>
+// std::data, std::size.
+#include <iterator>
 // std::u8string_view.
 #include <string_view>
 // std::is_enum_v, std::is_same_v.
@@ -38,7 +41,8 @@ struct enum_element
  *
  * The base list, enum_list<E> (Version is void), defines the values and
  * their order. Its names must be the enumerators' spellings in the source,
- * which are checked to be ASCII identifiers.
+ * which are checked to be identifiers (valid_identifier, which for now accepts
+ * ASCII ones only).
  *
  * A version, enum_list<E, Version> with a user-defined tag type, gives the
  * same values other names (symbols, translations). It must list every value
@@ -46,7 +50,8 @@ struct enum_element
  * in every version. Its names can be any UTF-8; they aren't validated.
  *
  * Every list must have at least one element, non-empty names, unique values
- * and unique names. A broken list is a compile error when used.
+ * and unique names. A broken list doesn't satisfy valid_enum_list_c, so it
+ * can't be used with enumerators_of; enum_list_error says why.
  *
  * Alias enumerators (two enumerators with the same value) can't both be
  * listed, as value to name must be a function. List one of them.
@@ -114,8 +119,9 @@ public:
      * @brief Constructor using pointer and size.
      * @param elements_arg Pointer to memory containing elements.
      *
-     * Throws an exception if any of the following occur. Exceptions thrown
-     * during constant evaluation will result in compilation failures.
+     * Checks the elements with enum_elements_error, and throws its message if
+     * it finds a problem. Exceptions thrown during constant evaluation will
+     * result in compilation failures.
      * -   Must be at least one element_type in elements_arg.
      * -   None of the element_type's names are empty.
      * -   Each of the element type's name and value are unique.
@@ -272,7 +278,7 @@ TYPE_BLUEPRINTS_INTERNAL_NS_END
  *
  * For a version, the base list must be defined too.
  *
- * Only the list's shape is checked here, not its contents; enumerators_of
+ * Only the list's shape is checked here, not its contents; valid_enum_list_c
  * checks those.
  *
  * @tparam E The enumeration.
@@ -284,249 +290,166 @@ concept has_enum_list_c
 && (std::is_void_v<Version> || TYPE_BLUEPRINTS_INTERNAL_NS::has_values_c<E, void>);
 
 /*!
+ * @brief Why a list of elements breaks the rules every list follows, or
+ * nullptr if it doesn't. Usable on lists built at runtime as well as at
+ * compile time.
+ *
+ * -   There is at least one element.
+ * -   No name is empty.
+ * -   No two elements share a value.
+ * -   No two elements share a name.
+ *
+ * The value and name checks compare every pair, so are O(n^2).
+ *
+ * @param elements_arg The first element.
+ * @param size_arg The number of elements.
+ * @return The first problem found, or nullptr.
+ */
+template <typename E>
+constexpr const char*
+enum_elements_error(
+    const enum_element<E>* const elements_arg,
+    const std::size_t            size_arg
+) noexcept;
+
+/*!
+ * @brief Why enum_list<E, Version> is broken, or nullptr if it isn't: the
+ * rules every list follows (enum_elements_error), then the extra rule for its
+ * kind of list.
+ *
+ * -   A base list: every name is an identifier (valid_identifier), so it can
+ *     be the enumerator's spelling in the source.
+ * -   A version: the base list is valid, and the version lists its values,
+ *     all of them, in the same order. As the base list's values are unique,
+ *     this also makes the version's values unique.
+ *
+ * @return The first problem found, or nullptr.
+ */
+template <typename E, typename Version = void>
+    requires has_enum_list_c<E, Version>
+constexpr const char*
+enum_list_error() noexcept;
+
+/*!
+ * @brief Checks that enum_list<E, Version> is defined (has_enum_list_c) and
+ * follows the rules (enum_list_error returns nullptr). Where it doesn't, the
+ * compiler names the failing requirement; call enum_list_error to see why.
+ *
+ * @tparam E The enumeration.
+ * @tparam Version void for the base list, or a version's tag type.
+ */
+template <typename E, typename Version = void>
+concept valid_enum_list_c = has_enum_list_c<E, Version>&& requires {
+    requires enum_list_error<E, Version>() == nullptr;
+};
+
+/*!
  * @brief A view of an enum_list, usable at compile time and at runtime.
  *
- * The list is checked the first time it is used in each translation unit,
- * not on every call. A broken list is a compile error.
+ * The view is made once per translation unit, not on every call. A broken
+ * list doesn't satisfy valid_enum_list_c, so can't be used here.
  *
  * @tparam E The enumeration.
  * @tparam Version void for the base list, or a version's tag type.
  * @return The view of enum_list<E, Version>::values.
  */
 template <typename E, typename Version = void>
-    requires has_enum_list_c<E, Version>
+    requires valid_enum_list_c<E, Version>
 consteval enum_list_view<E>
 enumerators_of();
 TYPE_BLUEPRINTS_INTERNAL_NS_BEGIN
 
 /*!
- * @brief Builds the view of enum_list<E, Version>::values, and checks it:
- * the general rules, then the ASCII identifier rule for a base list, or the
- * same-values-same-order rule for a version.
+ * @brief Builds the view of enum_list<E, Version>::values. Only used for lists
+ * that satisfy valid_enum_list_c, so it never throws.
  *
- * constexpr rather than consteval, so the tests can call it at runtime on
- * broken lists and check what it throws. Its only real use is initialising
- * checked_view_v, which is constant-evaluated, so a broken list is still a
- * compile error.
- *
- * @return The checked view.
- * @throws std::invalid_argument If the list breaks a rule.
+ * @return The view.
  */
     template <typename E, typename Version>
+    requires valid_enum_list_c<E, Version>
 constexpr enum_list_view<E>
 make_checked_view();
 
 /*!
- * @brief The checked view of each list, so each list is checked once per
- * translation unit, however often enumerators_of is called.
+ * @brief The view of each valid list, made once per translation unit, however
+ * often enumerators_of is called.
  */
 template <typename E, typename Version>
+    requires valid_enum_list_c<E, Version>
 // Initialised with =, not braces: when the list is broken, braces make GCC
 // add a misleading "no matching function" error after the real one.
 inline constexpr enum_list_view<E> checked_view_v
 = make_checked_view<E, Version>();
-/*
- * The checks run on enumerator lists. Each throws std::invalid_argument on
- * the first problem it finds. During constant evaluation a throw is a compile
- * error, so a bad compile-time list doesn't build.
- */
- /*!
-  * @brief Checks the rules every list follows, compile-time or runtime.
-  *
-  * -   There is at least one element.
-  * -   No name is empty.
-  * -   No two elements share a value.
-  * -   No two elements share a name.
-  *
-  * The value and name checks compare every pair, so are O(n^2).
-  *
-  * @param elements_arg The first element.
-  * @param size_arg The number of elements.
-  * @throws std::invalid_argument If any rule is broken.
-  */
-template <typename E>
-constexpr void
-check_list(
-    const enum_element<E>* const elements_arg,
-    const std::size_t            size_arg
-);
-
 /*!
- * @brief Checks that a character can start an ASCII identifier: a letter or
- * an underscore.
- * @param char_arg The character.
- * @return True if it can.
- */
-constexpr bool
-is_ascii_identifier_start(const char8_t char_arg) noexcept;
-
-/*!
- * @brief Checks that a character can continue an ASCII identifier: a letter,
- * a digit or an underscore.
- * @param char_arg The character.
- * @return True if it can.
- */
-constexpr bool
-is_ascii_identifier_continue(const char8_t char_arg) noexcept;
-
-/*!
- * @brief Checks that a name is an ASCII identifier:
- * [A-Za-z_][A-Za-z0-9_]*.
- *
- * Doesn't reject keywords; a keyword can't be an enumerator, so can't be
- * listed by accident.
- *
- * @param name_arg The name.
- * @return True if it is.
- */
-constexpr bool
-is_ascii_identifier(const std::u8string_view name_arg) noexcept;
-
-/*!
- * @brief Checks the extra rule for a base list (enum_list<E>): every name is
- * an ASCII identifier, so it can be the enumerator's spelling in the source.
+ * @brief Why a base list's names aren't all identifiers, or nullptr if they
+ * are.
  * @param elements_arg The first element.
  * @param size_arg The number of elements.
- * @throws std::invalid_argument If a name isn't an ASCII identifier.
+ * @return The problem, or nullptr.
  */
 template <typename E>
-constexpr void
-check_identifier_names(
+constexpr const char*
+identifier_names_error(
     const enum_element<E>* const elements_arg,
     const std::size_t            size_arg
-);
+) noexcept;
 
 /*!
- * @brief Checks the extra rule for a version list (enum_list<E, Version>):
- * it lists the base list's values, all of them, in the same order.
- *
- * As the base list's values are unique, this also makes the version's values
- * unique. Comparing in order is O(n).
+ * @brief Why a version doesn't list the base list's values, all of them, in
+ * the same order, or nullptr if it does. Comparing in order is O(n).
  *
  * @param version_arg The version's first element.
  * @param version_size_arg The version's number of elements.
  * @param base_arg The base list's first element.
  * @param base_size_arg The base list's number of elements.
- * @throws std::invalid_argument If the values differ in number or order.
+ * @return The problem, or nullptr.
  */
 template <typename E>
-constexpr void
-check_matches_base(
+constexpr const char*
+matches_base_error(
     const enum_element<E>* const version_arg,
     const std::size_t            version_size_arg,
     const enum_element<E>* const base_arg,
     const std::size_t            base_size_arg
-);
+) noexcept;
 template <typename E>
-constexpr void
-check_list(
+constexpr const char*
+identifier_names_error(
     const enum_element<E>* const elements_arg,
     const std::size_t            size_arg
-)
-{
-    if (size_arg == 0)
-    {
-        throw std::invalid_argument("enum_list must contain at least one entry"
-        );
-    }
-    for (std::size_t idx{ 0 }; idx < size_arg; ++idx)
-    {
-        const enum_element<E>& element_idx{ elements_arg[idx] };
-        if (element_idx.name.empty())
-        {
-            throw std::invalid_argument("enum_list names must be non-empty");
-        }
-        for (std::size_t jdx{ idx + 1 }; jdx < size_arg; ++jdx)
-        {
-            const enum_element<E>& element_jdx{ elements_arg[jdx] };
-            if (element_idx.value == element_jdx.value)
-            {
-                throw std::invalid_argument("enum_list values must be unique");
-            }
-            if (element_idx.name == element_jdx.name)
-            {
-                throw std::invalid_argument("enum_list names must be unique");
-            }
-        }
-    }
-}
-
-constexpr bool
-is_ascii_identifier_start(
-    const char8_t char_arg
 ) noexcept
-{
-    return (char_arg >= u8'a' && char_arg <= u8'z')
-        || (char_arg >= u8'A' && char_arg <= u8'Z') || char_arg == u8'_';
-}
-
-constexpr bool
-is_ascii_identifier_continue(
-    const char8_t char_arg
-) noexcept
-{
-    return is_ascii_identifier_start(char_arg)
-        || (char_arg >= u8'0' && char_arg <= u8'9');
-}
-
-constexpr bool
-is_ascii_identifier(
-    const std::u8string_view name_arg
-) noexcept
-{
-    if (name_arg.empty() || not is_ascii_identifier_start(name_arg.front()))
-    {
-        return false;
-    }
-    for (const char8_t char_arg : name_arg.substr(1))
-    {
-        if (not is_ascii_identifier_continue(char_arg))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-template <typename E>
-constexpr void
-check_identifier_names(
-    const enum_element<E>* const elements_arg,
-    const std::size_t            size_arg
-)
 {
     for (std::size_t idx{ 0 }; idx < size_arg; ++idx)
     {
-        if (not is_ascii_identifier(elements_arg[idx].name))
+        if (not valid_identifier(elements_arg[idx].name))
         {
-            throw std::invalid_argument("enum_list base names must be ASCII identifiers"
-            );
+            return "enum_list base names must be identifiers";
         }
     }
+    return nullptr;
 }
 
 template <typename E>
-constexpr void
-check_matches_base(
+constexpr const char*
+matches_base_error(
     const enum_element<E>* const version_arg,
     const std::size_t            version_size_arg,
     const enum_element<E>* const base_arg,
     const std::size_t            base_size_arg
-)
+) noexcept
 {
     if (version_size_arg != base_size_arg)
     {
-        throw std::invalid_argument("enum_list version must list every value in the base list"
-        );
+        return "enum_list version must list every value in the base list";
     }
     for (std::size_t idx{ 0 }; idx < version_size_arg; ++idx)
     {
         if (version_arg[idx].value != base_arg[idx].value)
         {
-            throw std::invalid_argument("enum_list version must list values in the base list's order"
-            );
+            return "enum_list version must list values in the base list's order";
         }
     }
+    return nullptr;
 }
 TYPE_BLUEPRINTS_INTERNAL_NS_END
 TYPE_BLUEPRINTS_NS_END
@@ -540,7 +463,10 @@ constexpr enum_list_view<E>::enum_list_view(
 )
     : _elements(elements_arg), _size(size_arg)
 {
-    internal::check_list(_elements, _size);
+    if (const char* const error{ enum_elements_error(_elements, _size) })
+    {
+        throw std::invalid_argument(error);
+    }
 }
 
 template <typename E>
@@ -681,8 +607,71 @@ enum_list_view<E>::name_of(
     return element->name;
 }
 
+template <typename E>
+constexpr const char*
+enum_elements_error(
+    const enum_element<E>* const elements_arg,
+    const std::size_t            size_arg
+) noexcept
+{
+    if (size_arg == 0)
+    {
+        return "enum_list must contain at least one entry";
+    }
+    for (std::size_t idx{ 0 }; idx < size_arg; ++idx)
+    {
+        const enum_element<E>& element_idx{ elements_arg[idx] };
+        if (element_idx.name.empty())
+        {
+            return "enum_list names must be non-empty";
+        }
+        for (std::size_t jdx{ idx + 1 }; jdx < size_arg; ++jdx)
+        {
+            const enum_element<E>& element_jdx{ elements_arg[jdx] };
+            if (element_idx.value == element_jdx.value)
+            {
+                return "enum_list values must be unique";
+            }
+            if (element_idx.name == element_jdx.name)
+            {
+                return "enum_list names must be unique";
+            }
+        }
+    }
+    return nullptr;
+}
+
 template <typename E, typename Version>
     requires has_enum_list_c<E, Version>
+constexpr const char*
+enum_list_error() noexcept
+{
+    const auto& values{ enum_list<E, Version>::values };
+    const enum_element<E>* const elements{ std::data(values) };
+    const std::size_t size{ std::size(values) };
+    if (const char* const error{ enum_elements_error(elements, size) })
+    {
+        return error;
+    }
+    if constexpr (std::is_void_v<Version>)
+    {
+        return internal::identifier_names_error(elements, size);
+    }
+    else
+    {
+        if (const char* const error{ enum_list_error<E, void>() })
+        {
+            return error;
+        }
+        const auto& base{ enum_list<E, void>::values };
+        return internal::matches_base_error(
+            elements, size, std::data(base), std::size(base)
+        );
+    }
+}
+
+template <typename E, typename Version>
+    requires valid_enum_list_c<E, Version>
 consteval enum_list_view<E>
 enumerators_of()
 {
@@ -691,20 +680,11 @@ enumerators_of()
 
 TYPE_BLUEPRINTS_INTERNAL_NS_BEGIN
 template <typename E, typename Version>
+    requires valid_enum_list_c<E, Version>
 constexpr enum_list_view<E>
 make_checked_view()
 {
-    const enum_list_view<E> view(enum_list<E, Version>::values);
-    if constexpr (std::is_void_v<Version>)
-    {
-        check_identifier_names(view.begin(), view.size());
-    }
-    else
-    {
-        const enum_list_view<E> base{ checked_view_v<E, void> };
-        check_matches_base(view.begin(), view.size(), base.begin(), base.size());
-    }
-    return view;
+    return enum_list_view<E>(enum_list<E, Version>::values);
 }
 TYPE_BLUEPRINTS_INTERNAL_NS_END
 

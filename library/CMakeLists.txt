@@ -43,6 +43,8 @@ if(NOT DEFINED TYPE_BLUEPRINTS_LIBRARY_INCLUDED)
     include/type_blueprints/core/placeholders.hpp
   # A type-level string literal
     include/type_blueprints/core/fixed_string.hpp
+  # Contains compile-time checks for text. Used for checking enums, and exposed for other libraries to compile-time check strings in the same style.
+    include/type_blueprints/core/text_checks.hpp
   # The specializations for each class in the std.
     include/type_blueprints/support/built_in_array.hpp
     include/type_blueprints/support/std/array.hpp

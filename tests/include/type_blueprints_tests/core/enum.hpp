@@ -1,17 +1,16 @@
 /*!
  * @file
  * @brief Tests for enum_element, enum_list (base lists and versions),
- * enum_list_view, has_enum_list_c and enumerators_of.
+ * enum_list_view, has_enum_list_c, enum_elements_error, enum_list_error,
+ * valid_enum_list_c and enumerators_of.
  *
  * Compile-time behaviour is checked with static_assert, so this file only
  * compiles if it holds. Runtime behaviour (runtime lists, and the exceptions
  * the constructors throw) is checked with Catch2.
  *
- * Using a broken compile-time enum_list is a compile error by design. The
- * broken lists below are never passed to enumerators_of; instead the function
- * that checks each list, make_checked_view, is called at runtime, and what it
- * throws is checked. enumerators_of only reaches a list through that
- * function, during constant evaluation, where a throw is a compile error.
+ * The broken lists below are never passed to enumerators_of, which requires
+ * valid_enum_list_c. Instead, enum_list_error is checked for the reason each
+ * one is broken.
  */
 #include "type_blueprints/core/enum.hpp"
 
@@ -311,7 +310,8 @@ struct enum_list<broken_name_starting_with_digit>
     };
 };
 
-// C++ allows some non-ASCII identifiers, but base names must be ASCII.
+// C++ allows some non-ASCII identifiers, but valid_identifier only accepts
+// ASCII ones for now. When it widens, this list becomes valid.
 template <>
 struct enum_list<broken_non_ascii_name>
 {
@@ -498,21 +498,119 @@ namespace enums_tests
     static_assert(enumerators_of<colour, symbols>().name_of(colour::green) == u8"✓");
     static_assert(enumerators_of<colour, symbols>().find(u8"✗")->value == colour::blue);
 
-    // ============================================================ ASCII
-    // identifier check, used on base names
+    // ============================================================ enum_list_error
+    // and valid_enum_list_c. valid_identifier, used on base names, is tested
+    // in core/text_checks.hpp.
 
-    static_assert(TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"red"));
-    static_assert(TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"_red"));
-    static_assert(TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"Red_2"));
-    static_assert(TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"_"));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8""));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"2red"));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"dark green"));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"red-ish"));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"geo::red"));
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(u8"été"));
-    // An embedded null; built with a length, as a literal would stop at it.
-    static_assert(not TYPE_BLUEPRINTS_INTERNAL_NS::is_ascii_identifier(std::u8string_view(u8"red\0", 4)));
+    // Valid lists.
+    static_assert(enum_list_error<colour>() == nullptr);
+    static_assert(enum_list_error<colour, void>() == nullptr);
+    static_assert(enum_list_error<colour, french>() == nullptr);
+    static_assert(enum_list_error<colour, symbols>() == nullptr);
+    static_assert(enum_list_error<sparse>() == nullptr);
+    static_assert(valid_enum_list_c<colour>);
+    static_assert(valid_enum_list_c<colour, french>);
+    static_assert(valid_enum_list_c<colour, symbols>);
+
+    // Broken lists are still lists (has_enum_list_c), but not valid ones, and
+    // enum_list_error says why.
+    constexpr bool
+        error_is(const char* const error_arg, const std::string_view expected_arg)
+    {
+        return error_arg != nullptr && std::string_view{ error_arg } == expected_arg;
+    }
+    static_assert(has_enum_list_c<broken_empty_list>);
+    static_assert(not valid_enum_list_c<broken_empty_list>);
+    static_assert(error_is(
+        enum_list_error<broken_empty_list>(),
+        "enum_list must contain at least one entry"
+    ));
+    static_assert(not valid_enum_list_c<broken_empty_name>);
+    static_assert(error_is(
+        enum_list_error<broken_empty_name>(), "enum_list names must be non-empty"
+    ));
+    static_assert(not valid_enum_list_c<broken_repeated_value>);
+    static_assert(error_is(
+        enum_list_error<broken_repeated_value>(), "enum_list values must be unique"
+    ));
+    static_assert(not valid_enum_list_c<broken_repeated_name>);
+    static_assert(error_is(
+        enum_list_error<broken_repeated_name>(), "enum_list names must be unique"
+    ));
+    static_assert(not valid_enum_list_c<broken_name_with_space>);
+    static_assert(error_is(
+        enum_list_error<broken_name_with_space>(),
+        "enum_list base names must be identifiers"
+    ));
+    static_assert(not valid_enum_list_c<broken_name_starting_with_digit>);
+    static_assert(error_is(
+        enum_list_error<broken_name_starting_with_digit>(),
+        "enum_list base names must be identifiers"
+    ));
+    // Until valid_identifier accepts non-ASCII identifiers.
+    static_assert(not valid_enum_list_c<broken_non_ascii_name>);
+    static_assert(error_is(
+        enum_list_error<broken_non_ascii_name>(),
+        "enum_list base names must be identifiers"
+    ));
+    // Versions.
+    static_assert(has_enum_list_c<colour, missing_value_version>);
+    static_assert(not valid_enum_list_c<colour, missing_value_version>);
+    static_assert(error_is(
+        enum_list_error<colour, missing_value_version>(),
+        "enum_list version must list every value in the base list"
+    ));
+    static_assert(not valid_enum_list_c<colour, wrong_order_version>);
+    static_assert(error_is(
+        enum_list_error<colour, wrong_order_version>(),
+        "enum_list version must list values in the base list's order"
+    ));
+    // A version can break the general rules too, and those are reported
+    // first.
+    static_assert(not valid_enum_list_c<colour, repeated_name_version>);
+    static_assert(error_is(
+        enum_list_error<colour, repeated_name_version>(),
+        "enum_list names must be unique"
+    ));
+    // Not lists at all.
+    static_assert(not valid_enum_list_c<plain>);
+    static_assert(not valid_enum_list_c<colour, unused_version>);
+    static_assert(not valid_enum_list_c<int>);
+    static_assert(noexcept(enum_list_error<colour>()));
+
+    // ============================================================ enum_elements_error
+    // The general rules, on any list.
+    constexpr enum_element<plain> good_elements[] = {
+        {plain::a, u8"a"},
+        {plain::b, u8"b"},
+    };
+    constexpr enum_element<plain> repeated_elements[] = {
+        {plain::a, u8"a"},
+        {plain::a, u8"b"},
+    };
+    constexpr enum_element<plain> empty_named_elements[] = {
+        {plain::a, u8""},
+    };
+    // Any non-empty names: the identifier rule is only for base lists.
+    constexpr enum_element<plain> spaced_elements[] = {
+        {plain::a, u8"dark red"},
+    };
+    static_assert(enum_elements_error(good_elements, 2) == nullptr);
+    static_assert(enum_elements_error(spaced_elements, 1) == nullptr);
+    static_assert(error_is(
+        enum_elements_error(repeated_elements, 2), "enum_list values must be unique"
+    ));
+    static_assert(error_is(
+        enum_elements_error(empty_named_elements, 1),
+        "enum_list names must be non-empty"
+    ));
+    static_assert(error_is(
+        enum_elements_error(good_elements, 0),
+        "enum_list must contain at least one entry"
+    ));
+    // Only the given size is checked.
+    static_assert(enum_elements_error(repeated_elements, 1) == nullptr);
+    static_assert(noexcept(enum_elements_error(good_elements, 2)));
 
     // ============================================================ lists built in
     // constant evaluation, for an enum with no enum_list
@@ -781,94 +879,24 @@ namespace enums_tests
         }
     }
 
-    TEST_CASE("A broken compile-time list is rejected", "[enums]")
+    TEST_CASE("enum_elements_error works on runtime lists", "[enums]")
     {
-        // What enumerators_of would do at compile time, done at runtime so the
-        // exception can be checked. At compile time each of these is an error.
-        using TYPE_BLUEPRINTS_INTERNAL_NS::make_checked_view;
+        std::vector<std::u8string> names{ u8"rouge", u8"vert" };
+        std::vector<enum_element<colour>> list{
+            {colour::red,   names[0]},
+            {colour::green, names[1]},
+        };
+        CHECK(enum_elements_error(list.data(), list.size()) == nullptr);
 
-        SECTION("An empty list")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_empty_list, void>()),
-                "enum_list must contain at least one entry"
-            );
-        }
-
-        SECTION("An empty name")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_empty_name, void>()),
-                "enum_list names must be non-empty"
-            );
-        }
-
-        SECTION("A repeated value")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_repeated_value, void>()),
-                "enum_list values must be unique"
-            );
-        }
-
-        SECTION("A repeated name")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_repeated_name, void>()),
-                "enum_list names must be unique"
-            );
-        }
-
-        SECTION("A base name that isn't an identifier")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_name_with_space, void>()),
-                "enum_list base names must be ASCII identifiers"
-            );
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_name_starting_with_digit, void>()),
-                "enum_list base names must be ASCII identifiers"
-            );
-        }
-
-        SECTION("A base name that isn't ASCII")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<broken_non_ascii_name, void>()),
-                "enum_list base names must be ASCII identifiers"
-            );
-        }
-
-        SECTION("A version missing a value")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<colour, missing_value_version>()),
-                "enum_list version must list every value in the base list"
-            );
-        }
-
-        SECTION("A version in the wrong order")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<colour, wrong_order_version>()),
-                "enum_list version must list values in the base list's order"
-            );
-        }
-
-        SECTION("A version breaking a general rule")
-        {
-            REQUIRE_THROWS_WITH(
-                (make_checked_view<colour, repeated_name_version>()),
-                "enum_list names must be unique"
-            );
-        }
-
-        SECTION("Valid lists pass")
-        {
-            CHECK_NOTHROW(make_checked_view<colour, void>());
-            CHECK_NOTHROW(make_checked_view<colour, french>());
-            CHECK_NOTHROW(make_checked_view<colour, symbols>());
-        }
+        names[1] = u8"rouge";
+        list[1].name = names[1];
+        const char* const error{ enum_elements_error(list.data(), list.size()) };
+        REQUIRE(error != nullptr);
+        // std::string, not std::string_view: Catch2 prints both sides, and its
+        // std::string_view printer isn't always compiled into the library.
+        CHECK(std::string{ error } == "enum_list names must be unique");
+        // The constructor throws the same message.
+        REQUIRE_THROWS_WITH(enum_list_view(list), "enum_list names must be unique");
     }
 } // namespace enums_tests
 

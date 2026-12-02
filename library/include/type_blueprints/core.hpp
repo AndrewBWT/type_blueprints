@@ -10,6 +10,7 @@
 #include "type_blueprints/core/build_from.hpp"
 #include "type_blueprints/core/enum.hpp"
 #include "type_blueprints/core/extended_concepts.hpp"
+#include "type_blueprints/core/text_checks.hpp"
 #include "type_blueprints/core/object.hpp"
 #include "type_blueprints/core/placeholders.hpp"
 #include "type_blueprints/core/sequence_traits.hpp"

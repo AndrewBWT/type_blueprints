@@ -4,6 +4,7 @@
 #include "type_blueprints_tests/core/build_from.hpp"
 #include "type_blueprints_tests/core/enum.hpp"
 #include "type_blueprints_tests/core/extended_concepts.hpp"
+#include "type_blueprints_tests/core/text_checks.hpp"
 #include "type_blueprints_tests/core/object.hpp"
 #include "type_blueprints_tests/core/fixed_string.hpp"
 #include "type_blueprints_tests/core/placeholders.hpp"
