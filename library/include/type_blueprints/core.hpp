@@ -15,3 +15,4 @@
 #include "type_blueprints/core/placeholders.hpp"
 #include "type_blueprints/core/sequence_traits.hpp"
 #include "type_blueprints/core/tuples.hpp"
+#include "type_blueprints/core/function_parts.hpp"

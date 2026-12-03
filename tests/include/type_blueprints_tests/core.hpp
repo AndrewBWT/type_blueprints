@@ -10,3 +10,4 @@
 #include "type_blueprints_tests/core/placeholders.hpp"
 #include "type_blueprints_tests/core/sequence_traits.hpp"
 #include "type_blueprints_tests/core/tuples.hpp"
+#include "type_blueprints_tests/core/function_parts.hpp"
